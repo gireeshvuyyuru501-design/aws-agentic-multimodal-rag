@@ -114,3 +114,5 @@ Screenshots in docs/screenshots are rendered from run logs, not captured screens
 - [ ] Stack deleted with `scripts/teardown.sh`
 
 Results (fill in from your own runs): hit_rate@6 = ___  MRR = ___  faithfulness = ___  context precision = ___  context recall = ___
+
+License: MIT
