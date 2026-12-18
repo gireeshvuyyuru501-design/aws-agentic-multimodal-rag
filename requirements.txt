@@ -1,0 +1,4 @@
+# Everything for local work: ingestion, tests, template linting and RAGAS evaluation.
+-r requirements-ci.txt
+ragas>=0.4,<0.5
+anthropic[bedrock]>=0.60

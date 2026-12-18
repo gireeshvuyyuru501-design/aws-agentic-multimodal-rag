@@ -1,0 +1,5 @@
+{"id": "q1", "question": "What temperature range must refrigerated trailers hold for chilled produce?", "reference": "2 to 4 degrees Celsius", "expect": {"doc_id": "coldchain-handbook", "pages": [1], "kind": "text"}}
+{"id": "q2", "question": "How often do drivers record the trailer temperature?", "reference": "Every 30 minutes", "expect": {"doc_id": "coldchain-handbook", "pages": [1], "kind": "text"}}
+{"id": "q3", "question": "What probe reading on arrival triggers a quarantine tag?", "reference": "A reading above 5 degrees Celsius", "expect": {"doc_id": "coldchain-handbook", "pages": [2], "kind": "text"}}
+{"id": "q4", "question": "Which month had the highest spoilage rate in the chart?", "reference": "March, at 3.4 percent", "expect": {"doc_id": "coldchain-handbook", "pages": [3], "kind": "image"}}
+{"id": "q5", "question": "What was the spoilage rate in June?", "reference": "1.9 percent", "expect": {"doc_id": "coldchain-handbook", "pages": [3], "kind": "image"}}

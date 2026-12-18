@@ -1,0 +1,129 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Agentic multimodal RAG (API Gateway + Lambda + Bedrock + OpenSearch). Demo-sized; delete the stack when you are done.
+
+Parameters:
+  LlmModelId:
+    Type: String
+    Description: Bedrock model or inference-profile id for answering and grading (copy it from the Bedrock console for your region). Model access must be enabled first.
+  VisionModelId:
+    Type: String
+    Default: ""
+    Description: Optional. Model used to describe figures at ingestion time. Blank means LlmModelId.
+  EmbedModelId:
+    Type: String
+    Default: amazon.titan-embed-text-v2:0
+  AdminPrincipalArn:
+    Type: String
+    Description: ARN of the IAM user or role you will run ingestion from (aws sts get-caller-identity). It gets access to the OpenSearch domain.
+    AllowedPattern: "arn:aws:iam::[0-9]{12}:(user|role)/.+"
+  DomainName:
+    Type: String
+    Default: rag-demo
+    AllowedPattern: "[a-z][a-z0-9-]{2,27}"
+
+Resources:
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: bedrock-and-search
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeModels
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:Converse]
+                Resource:
+                  - arn:aws:bedrock:*::foundation-model/*
+                  - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+              - Sid: ReadWriteSearchDomain
+                Effect: Allow
+                Action: [es:ESHttpGet, es:ESHttpPost, es:ESHttpPut, es:ESHttpHead]
+                Resource: !Sub arn:aws:es:${AWS::Region}:${AWS::AccountId}:domain/${DomainName}/*
+
+  SearchDomain:
+    Type: AWS::OpenSearchService::Domain
+    DeletionPolicy: Delete
+    Properties:
+      DomainName: !Ref DomainName
+      EngineVersion: OpenSearch_2.15
+      ClusterConfig:
+        InstanceType: t3.small.search
+        InstanceCount: 1
+        DedicatedMasterEnabled: false
+        ZoneAwarenessEnabled: false
+      EBSOptions:
+        EBSEnabled: true
+        VolumeType: gp2
+        VolumeSize: 10
+      EncryptionAtRestOptions: { Enabled: true }
+      NodeToNodeEncryptionOptions: { Enabled: true }
+      DomainEndpointOptions:
+        EnforceHTTPS: true
+        TLSSecurityPolicy: Policy-Min-TLS-1-2-2019-07
+      AccessPolicies:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS:
+                - !GetAtt FunctionRole.Arn
+                - !Ref AdminPrincipalArn
+            Action: es:ESHttp*
+            Resource: !Sub arn:aws:es:${AWS::Region}:${AWS::AccountId}:domain/${DomainName}/*
+
+  QueryApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Auth:
+        ApiKeyRequired: true
+        UsagePlan:
+          CreateUsagePlan: PER_API
+          Description: Caps spend if the key leaks
+          Throttle: { RateLimit: 2, BurstLimit: 5 }
+          Quota: { Limit: 500, Period: DAY }
+
+  QueryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: ragaws.handler.lambda_handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 512
+      Role: !GetAtt FunctionRole.Arn
+      Environment:
+        Variables:
+          OPENSEARCH_ENDPOINT: !GetAtt SearchDomain.DomainEndpoint
+          LLM_MODEL_ID: !Ref LlmModelId
+          VISION_MODEL_ID: !Ref VisionModelId
+          EMBED_MODEL_ID: !Ref EmbedModelId
+      Events:
+        Query:
+          Type: Api
+          Properties:
+            RestApiId: !Ref QueryApi
+            Path: /query
+            Method: post
+            Auth:
+              ApiKeyRequired: true
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${QueryApi}.execute-api.${AWS::Region}.amazonaws.com/prod/query
+  ApiKeyId:
+    Description: Fetch the key value with the aws apigateway get-api-key command in the README
+    Value: !Ref QueryApiApiKey
+  OpenSearchEndpoint:
+    Description: Set as OPENSEARCH_ENDPOINT when you run ingestion from your machine
+    Value: !GetAtt SearchDomain.DomainEndpoint
